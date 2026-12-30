@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSV Ingestion</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 16px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 24px; }
+  th, td { border-bottom: 1px solid #ddd; padding: 8px; text-align: left; }
+</style>
+</head>
+<body>
+<h1>CSV Ingestion</h1>
+<input type="file" id="file" accept=".csv">
+<button id="send">Upload</button>
+<p id="message"></p>
+<table>
+  <thead><tr><th>File</th><th>Status</th><th>Rows</th><th>Error</th><th>Actions</th></tr></thead>
+  <tbody id="list"></tbody>
+</table>
+<script>
+const message = document.getElementById("message");
+
+async function check(res) {
+  if (!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()));
+  return res;
+}
+
+document.getElementById("send").onclick = async () => {
+  const file = document.getElementById("file").files[0];
+  if (!file) return (message.textContent = "Choose a CSV file first.");
+  try {
+    message.textContent = "Uploading...";
+    const res = await check(await fetch("/uploads", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ filename: file.name }),
+    }));
+    const { id, uploadUrl } = await res.json();
+    await check(await fetch(uploadUrl, { method: "PUT", body: file })); // straight to storage
+    await check(await fetch("/uploads/" + id + "/complete", { method: "POST" }));
+    message.textContent = "Uploaded and queued.";
+    refresh();
+  } catch (err) {
+    message.textContent = "Failed: " + err.message;
+  }
+};
+
+function button(label, action) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.onclick = async () => {
+    try {
+      await action();
+    } catch (err) {
+      message.textContent = "Failed: " + err.message;
+    }
+    refresh();
+  };
+  return b;
+}
+
+async function replay(id) {
+  await check(await fetch("/dlq/" + id + "/replay", { method: "POST" }));
+  message.textContent = "Queued again.";
+}
+
+// Replaces the file with the one chosen at the top of the page, then replays.
+async function fix(id) {
+  const file = document.getElementById("file").files[0];
+  if (!file) throw new Error("choose the corrected CSV at the top first");
+  const res = await check(await fetch("/uploads/" + id + "/upload-url", { method: "POST" }));
+  const { uploadUrl } = await res.json();
+  await check(await fetch(uploadUrl, { method: "PUT", body: file }));
+  await replay(id);
+}
+
+async function refresh() {
+  const items = await (await fetch("/uploads")).json();
+  document.getElementById("list").replaceChildren(...items.map((u) => {
+    const tr = document.createElement("tr");
+    for (const value of [u.filename, u.status, u.total_rows ?? "", u.error ?? ""]) {
+      const td = document.createElement("td");
+      td.textContent = value; // textContent, so file names can't inject HTML
+      tr.append(td);
+    }
+    const actions = document.createElement("td");
+    if (u.status === "failed") {
+      actions.append(button("Replay", () => replay(u.id)), button("Upload fixed file", () => fix(u.id)));
+    }
+    tr.append(actions);
+    return tr;
+  }));
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

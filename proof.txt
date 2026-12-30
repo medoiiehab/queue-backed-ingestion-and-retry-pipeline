@@ -1,0 +1,82 @@
+1.0 day: 
+several known limitation in this demo: 
+1- it doesn't solve orchestration 
+2- it bypasses api validation and goes immediatly to storage thus a danger
+3- per-user caps don't stop distripution/ip rotation abuse or downstream db exhaustion
+synthetic uniform traffic from tests hides tail latency (p99), cold starts connection pool exhaustion, and retry storms
+Retries: temporary errors get 5 attempts, waiting 1, 2, 4 and 8 seconds.
+
+
+What the code does
+You click Upload. The API (src/api.ts) creates a record marked waiting_upload and returns a temporary upload link, valid for 5 minutes.
+Your browser sends the file straight to storage, not through the API.
+The browser tells the API it's finished. The API checks that the file exists and is at most 5 MB, marks it queued and adds a job to Redis.
+The worker (src/worker.ts) takes the job, marks it processing and checks every row.
+If all rows are valid, it saves them together and marks the file done. If any row is bad, it saves nothing and marks it failed.
+
+docker compose worked
+Container ingest-pipeline-postgres-1 Healthy
+worker-1    | worker ready
+
+proof of upload working when it the fields are correct: api-1       | {"level":30,"time":1798623392180,"pid":1,"hostname":"943c236cec08","reqId":"req-q","req":{"method":"GET","url":"/uploads","host":"localhost:3000","remoteAddress":"172.19.0.1","remotePort":60852},"msg":"incoming request"}
+api-1       | {"level":30,"time":1798623392182,"pid":1,"hostname":"943c236cec08","reqId":"req-q","res":{"statusCode":200},"responseTime":1.2603769999695942,"msg":"request completed"}
+api-1       | {"level":30,"time":1798623394188,"pid":1,"hostname":"943c236cec08","reqId":"req-r","req":{"method":"GET","url":"/uploads","host":"localhost:3000","remoteAddress":"172.19.0.1","remotePort":60852},"msg":"incoming request"}
+api-1       | {"level":30,"time":1798623394190,"pid":1,"hostname":"943c236cec08","reqId":"req-r","res":{"statusCode":200},"responseTime":1.5774470000178553,"msg":"request completed"}
+api-1       | {"level":30,"time":1798623396185,"pid":1,"hostname":"943c236cec08","reqId":"req-s","req":{"method":"GET","url":"/uploads","host":"localhost:3000","remoteAddress":"172.19.0.1","remotePort":60852},"msg":"incoming request"}
+api-1       | {"level":30,"time":1798623396187,"pid":1,"hostname":"943c236cec08","reqId":"req-s","res":{"statusCode":200},"responseTime":1.166367000027094,"msg":"request completed"}
+api-1       | {"level":30,"time":1798623398185,"pid":1,"hostname":"943c236cec08","reqId":"req-t","req":{"method":"GET","url":"/uploads","host":"localhost:3000","remoteAddress":"172.19.0.1","remotePort":60852},"msg":"incoming request"}
+api-1       | {"level":30,"time":1798623398186,"pid":1,"hostname":"943c236cec08","reqId":"req-t","res":{"statusCode":200},"responseTime":1.1320120000164025,"msg":"request completed"}
+api-1       | {"level":30,"time":1798623400173,"pid":1,"hostname":"943c236cec08","reqId":"req-u","req":{"method":"GET","url":"/uploads","host":"localhost:3000","remoteAddress":"172.19.0.1","remotePort":60852},"msg":"incoming request"}
+api-1       | {"level":30,"time":1798623400175,"pid":1,"hostname":"943c236cec08","reqId":"req-u","res":{"statusCode":200},"responseTime":1.934649000002537,"msg":"request completed"}
+api-1       | {"level":30,"time":1798623402186,"pid":1,"hostname":"943c236cec08","reqId":"req-v","req":{"method":"GET","url":"/uploads","host":"localhost:3000","remoteAddress":"172.19.0.1","remotePort":60852},"msg":"incoming request"}
+api-1       | {"level":30,"time":1798623402188,"pid":1,"hostname":"943c236cec08","reqId":"req-v","res":{"statusCode":200},"responseTime":1.2877989999833517,"msg":"request completed"}
+api-1       | {"level":30,"time":1798623404179,"pid":1,"hostname":"943c236cec08","reqId":"req-w","req":{"method":"GET","url":"/uploads","host":"localhost:3000","remoteAddress":"172.19.0.1","remotePort":60852},"msg":"incoming request"}
+api-1       | {"level":30,"time":1798623404182,"pid":1,"hostname":"943c236cec08","reqId":"req-w","res":{"statusCode":200},"responseTime":2.362621999986004,"msg":"request completed"}
+api-1       | {"level":30,"time":1798623406177,"pid":1,"hostname":"943c236cec08","reqId":"req-x","req":{"method":"GET","url":"/uploads","host":"localhost:3000","remoteAddress":"172.19.0.1","remotePort":60852},"msg":"incoming request"}
+api-1       | {"level":30,"time":1798623406179,"pid":1,"hostname":"943c236cec08","reqId":"req-x","res":{"statusCode":200},"responseTime":1.366448999964632,"msg":"request completed"}
+
+Upload success, current data : 
+docker compose exec postgres psql -U app -d ingest -c "select * from orders"
+              upload_id               | row_number | order_id |   customer    | amount
+--------------------------------------+------------+----------+---------------+---------
+ 417e484e-374f-431b-a2a5-064c60313482 |          1 | 1001     | Ahmed Ali     |  250.00
+ 417e484e-374f-431b-a2a5-064c60313482 |          2 | 1002     | Mona Hassan   |   99.50
+ 417e484e-374f-431b-a2a5-064c60313482 |          3 | 1003     | Omar Said     | 1200.00
+ 417e484e-374f-431b-a2a5-064c60313482 |          4 | 1004     | Sara Adel     |   45.75
+ 417e484e-374f-431b-a2a5-064c60313482 |          5 | 1005     | Youssef Nabil |  310.20
+(5 rows)
+
+upload failed, current data:
+
+File	Status	Rows	Error
+bad.csv	failed		Line 3: invalid amount "not-a-number"
+
+this is in UI, it shows the error which is in the column 3 there is a no number letter thus 
+this is sent
+
+
+node scripts/e2e.mjs
+1. got upload URL for 52962c28-b22e-498e-9e57-25e2df2da2e9
+2. file uploaded to storage
+3. job queued
+4. result: done 5
+
+---------------------------------------------------------------------------------------------------------------------------------
+2.0 day
+things that i added: 
+Retries: temporary errors get 5 attempts, waiting 1, 2, 4 and 8 seconds.
+Dead-letter queue: jobs that use up their attempts go there. Bad data goes there immediately, since retrying can't fix it.
+Replay: retries a failed file, either as it is or after you upload a corrected one.
+Recovery: a check every 15 seconds picks up files that were uploaded but never queued, and jobs lost from Redis.
+Rate limits: 30 upload requests per minute and 10 jobs per second.
+
+
+when testing with node scripts\day2.mjs
+PASS  bad file failed: Line 3: invalid amount "not-a-number"
+PASS  it is in the dead-letter queue
+PASS  replayed after fix: done, 2 rows
+PASS  it left the dead-letter queue
+PASS  rate limit answered 429 on request 30 of the burst
+---------------------------------------------------------------------------------------------------------------------------------
+
+
