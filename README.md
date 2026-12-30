@@ -1,4 +1,4 @@
-# Queue-Backed Ingestion Pipeline (Days 1 and 2)
+# Queue-Backed Ingestion Pipeline 
 
 Upload a CSV of orders. A background worker checks it and saves it to PostgreSQL.
 
@@ -94,6 +94,43 @@ Mac/Linux:
 Upload `sample/orders.csv`, then run `docker compose logs -f worker`. You will see attempts 1 to 5.
 Turn it off (PowerShell: `$env:FAIL_RATE="0"; docker compose up -d worker`,
 Mac/Linux: `docker compose up -d worker`), then press **Replay**.
+
+## Proof (Day 3)
+Run from this folder. Output is saved in `results/`.
+
+### 1. Stack is up
+    docker compose up -d --build
+    docker compose ps > results/compose-up.txt
+
+### 2. Load and retry test (100 files, 30% of attempts fail on purpose)
+    docker compose -f docker-compose.yml -f tests/load.yml up -d
+    docker compose exec -T api node scripts/load.mjs 100 > results/load.txt
+    docker compose logs worker > results/retries.txt
+
+Expect `PASS` in `load.txt` and `attempt 1/5 failed` lines in `retries.txt`.
+A file can occasionally fail all 5 attempts (about 1 in 400). It is then counted as dead-lettered, not lost.
+
+### 3. Crash test (needs two terminals)
+    docker compose -f docker-compose.yml -f tests/crash.yml up -d
+
+Terminal 1:
+
+    docker compose exec -T api node scripts/load.mjs 30 > results/crash.txt
+
+Terminal 2, about 5 seconds later:
+
+    docker compose kill worker
+    docker compose start worker
+
+When terminal 1 finishes (about a minute):
+
+    docker compose logs worker > results/crash-worker.txt
+    docker compose exec postgres psql -U app -d ingest -c "select count(*), count(distinct (upload_id,row_number)) from orders"
+
+Expect `done 30`, `stalled` lines in the log, and two equal numbers from the last command.
+
+### Back to normal
+    docker compose up -d
 
 ## Limitations
 No login. The dead-letter list and the rate limit are meant for one local setup.

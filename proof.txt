@@ -79,4 +79,15 @@ PASS  it left the dead-letter queue
 PASS  rate limit answered 429 on request 30 of the burst
 ---------------------------------------------------------------------------------------------------------------------------------
 
+day 3: 
+The three tests
+Test	
+Load	Does it cope with many files at once?	100 files, 10 at a time
+Retry	Do temporary errors fix themselves?	30% of attempts to fail on purpose
+Crash	Is work lost if the worker dies?	Kill it while jobs are running, answer no
 
+"What happens if the worker crashes?" The job stays in Redis. Its lock expires after about 30 seconds, then it's queued again.
+"Couldn't that save rows twice?" No. Rows are saved in one transaction, and each row has a unique key.
+"Why wait longer between retries?" It gives a struggling service time to recover.
+"Why a dead-letter queue?" Failed jobs are kept for inspection and replay instead of being retried forever.
+"Why not k6, as planned?" I couldn't run it where I built this, so the load test is a small Node script.

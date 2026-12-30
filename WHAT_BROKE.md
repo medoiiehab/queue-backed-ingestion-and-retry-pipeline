@@ -8,3 +8,15 @@
 
 (Found while testing the Day 1 code outside Docker. To see it yourself: `npm uninstall ioredis`,
 `docker compose up --build`, upload a file. Then run `npm install ioredis` and rebuild.)
+
+## 2. Killing the worker left jobs stuck in "processing"
+- **Test:** 30 files, 3 s per job, worker killed with `kill -9` while 5 jobs were running.
+- **Symptom:** those 5 stayed `processing` and did not resume as soon as the worker was back.
+  The run took 46 s.
+- **Cause:** BullMQ gives a running job a lock (30 s by default). A killed worker cannot release it,
+  so the job is only retried after the lock expires and the stalled-job check notices.
+- **Outcome:** all 5 were put back in the queue and all 30 files finished. No duplicate rows.
+- **Trade-off:** a shorter lock recovers faster, but risks running a slow job twice.
+  I kept the default.
+
+(Measured outside Docker with a stand-in for file storage.)

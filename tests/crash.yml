@@ -1,0 +1,8 @@
+# Crash test: each job takes 3 extra seconds, so the worker can be killed mid-job.
+services:
+  api:
+    environment:
+      UPLOAD_RATE_LIMIT: "100000"
+  worker:
+    environment:
+      PROCESS_DELAY_MS: "3000"

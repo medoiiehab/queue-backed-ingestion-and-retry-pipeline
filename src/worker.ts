@@ -61,6 +61,7 @@ const worker = new Worker<IngestJob>(
     if (res.rowCount === 0) return; // already done (or unknown): nothing to do
 
     try {
+      await new Promise((r) => setTimeout(r, config.processDelayMs));
       if (Math.random() < config.failRate) throw new Error("Simulated temporary failure (FAIL_RATE)");
       const text = await readFile(res.rows[0].object_key);
 
@@ -92,6 +93,7 @@ const worker = new Worker<IngestJob>(
 );
 
 worker.on("ready", () => console.log("worker ready"));
+worker.on("stalled", (id) => console.warn(`job ${id} stalled (its worker died): putting it back in the queue`));
 worker.on("error", (err) => console.error("worker error:", err.message));
 
 // Run the recovery sweep every 15 seconds.

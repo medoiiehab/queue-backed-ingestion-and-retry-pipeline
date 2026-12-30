@@ -17,5 +17,6 @@ export const config = {
   uploadsPerMinute: Number(process.env.UPLOAD_RATE_LIMIT ?? 30), // API limit, per client address
   jobsPerSecond: Number(process.env.JOBS_PER_SECOND ?? 10),      // worker limit
   failRate: Number(process.env.FAIL_RATE ?? 0),                  // testing only: 0 to 1
+  processDelayMs: Number(process.env.PROCESS_DELAY_MS ?? 0),     // testing only
   recoveryAfterSeconds: Number(process.env.RECOVERY_AFTER_SECONDS ?? 60),
 };

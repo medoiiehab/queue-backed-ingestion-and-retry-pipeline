@@ -1,0 +1,8 @@
+# Load + retry test: no practical upload limit, and 30% of attempts fail on purpose.
+services:
+  api:
+    environment:
+      UPLOAD_RATE_LIMIT: "100000"
+  worker:
+    environment:
+      FAIL_RATE: "0.3"
