@@ -37,8 +37,6 @@ Then try `sample/bad.csv`: it should show `failed` with the line number.
     Worker  -> takes job -> "processing" -> reads file -> checks rows -> saves -> "done" / "failed"
 
 ## The code
-| File | What it does |
-|---|---|
 | `docker-compose.yml` | Starts 5 services: redis (the queue), postgres (data), storage (files), api, worker. Health checks make api/worker wait for redis and postgres. |
 | `Dockerfile` | Compiles TypeScript, then makes a small image. api and worker share it and run different files. |
 | `db/init.sql` | Table `uploads` (status of each file) and table `orders` (the rows). |
@@ -64,8 +62,7 @@ Then try `sample/bad.csv`: it should show `failed` with the line number.
 - **Why a transaction?** A crash halfway never leaves half a file in the database.
 
 ## Failures and recovery (Day 2)
-| Case | What happens |
-|---|---|
+| Case && What happens |
 | Temporary error (storage or database hiccup) | Up to 5 attempts, waiting 1s, 2s, 4s, 8s, then the dead-letter queue |
 | Bad data | Dead-letter queue at once, because retrying cannot help |
 | Failed upload | **Replay** tries again; **Upload fixed file** replaces it, then replays |

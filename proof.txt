@@ -91,3 +91,48 @@ Crash	Is work lost if the worker dies?	Kill it while jobs are running, answer no
 "Why wait longer between retries?" It gives a struggling service time to recover.
 "Why a dead-letter queue?" Failed jobs are kept for inspection and replay instead of being retried forever.
 "Why not k6, as planned?" I couldn't run it where I built this, so the load test is a small Node script.
+
+[+] up 6/6
+ ✔ Image ingest-app                     Built                                                                      31.5s
+ ✔ Container ingest-pipeline-redis-1    Healthy                                                                    29.0s
+ ✔ Container ingest-pipeline-postgres-1 Healthy                                                                    33.8s
+ ✔ Container ingest-pipeline-worker-1   Started                                                                    30.0s
+ ✔ Container ingest-pipeline-api-1      Started                                                                    26.1s
+ ✔ Container ingest-pipeline-storage-1  Started                                                                    10.6s
+
+ docker compose ps > results/compose-up.txt
+
+ docker compose -f docker-compose.yml -f tests/load.yml up -d
+[+] up 5/5
+ ✔ Container ingest-pipeline-postgres-1 Healthy                                                                    11.5s
+ ✔ Container ingest-pipeline-storage-1  Running                                                                     0.0s
+ ✔ Container ingest-pipeline-redis-1    Healthy                                                                    11.5s
+ ✔ Container ingest-pipeline-api-1      Started                                                                    17.7s
+ ✔ Container ingest-pipeline-worker-1   Started                                                                    14.6s
+
+ docker compose exec -T api node scripts/load.mjs 100 > results/load.txt
+//prduces a load.txt with success marker
+ docker compose logs worker > results/retries.txt
+ //produces a retries report
+
+
+//kills worker
+  docker compose kill worker
+[+] kill 1/1
+ ✔ Container ingest-pipeline-worker-1 Killed                                                                        2.8s
+
+//starts is and everything goes back again
+ docker compose start worker
+[+] start 3/3
+ ✔ Container ingest-pipeline-redis-1    Healthy                                                                     0.0s
+ ✔ Container ingest-pipeline-postgres-1 Healthy                                                                     0.0s
+ ✔ Container ingest-pipeline-worker-1   Started   
+
+
+
+no duplicates at all
+ docker compose exec postgres psql -U app -d ingest -c "select count(*), count(distinct (upload_id,row_number)) from orders"
+ count | count
+-------+-------
+  3214 |  3214
+(1 row)
